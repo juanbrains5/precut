@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#101114">
+<title>PRE-CUT — Preview your look before the cut</title>
+<style>
+  :root { color-scheme: dark; --bg:#101114; --panel:#1a1c21; --muted:#a8abb4; --line:#30333b; --accent:#d7ff62; }
+  * { box-sizing:border-box; }
+  body { margin:0; min-height:100vh; background:var(--bg); color:#f6f7f8; font:16px/1.45 system-ui,-apple-system,Segoe UI,sans-serif; }
+  main { width:min(100% - 32px, 520px); margin:0 auto; padding:36px 0 48px; }
+  header { margin-bottom:34px; }
+  .brand { font-size:14px; letter-spacing:.24em; font-weight:800; color:var(--accent); }
+  h1 { font-size:clamp(32px,8vw,46px); line-height:1.04; margin:18px 0 10px; letter-spacing:-.04em; }
+  .sub { color:var(--muted); margin:0; }
+  .panel { background:var(--panel); border:1px solid var(--line); border-radius:22px; padding:20px; }
+  .preview { display:grid; place-items:center; min-height:280px; border:1px dashed #555a65; border-radius:16px; overflow:hidden; background:#13151a; color:var(--muted); text-align:center; padding:18px; }
+  .preview img { display:none; width:100%; max-height:460px; object-fit:contain; border-radius:12px; }
+  .placeholder strong { display:block; color:#f6f7f8; font-size:17px; margin-bottom:6px; }
+  .placeholder span { font-size:13px; }
+  .actions { display:grid; gap:10px; margin-top:16px; }
+  button { border:0; border-radius:14px; min-height:54px; padding:13px 18px; font:700 16px system-ui; cursor:pointer; }
+  button:focus-visible { outline:3px solid white; outline-offset:3px; }
+  .primary { background:var(--accent); color:#141610; }
+  .secondary { background:#292c33; color:#f6f7f8; border:1px solid var(--line); }
+  button:disabled { opacity:.45; cursor:not-allowed; }
+  .note { color:var(--muted); font-size:12px; margin:14px 2px 0; }
+  .status { min-height:24px; margin:12px 2px 0; color:var(--accent); font-size:14px; }
+  input { position:absolute; width:1px; height:1px; opacity:0; pointer-events:none; }
+  .next { margin-top:22px; padding-top:20px; border-top:1px solid var(--line); }
+  .next h2 { font-size:17px; margin:0 0 6px; }
+  .next p { color:var(--muted); margin:0; font-size:14px; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div class="brand">PRE-CUT</div>
+    <h1>Preview your look before the cut.</h1>
+    <p class="sub">Take a new photo or choose one from your phone. A clear, front-facing photo works best.</p>
+  </header>
+
+  <section class="panel" aria-label="Photo capture and upload prototype">
+    <div class="preview" id="preview">
+      <div class="placeholder" id="placeholder">
+        <strong>Your photo preview will appear here</strong>
+        <span>Choose a well-lit photo with your face visible.</span>
+      </div>
+      <img id="photo" alt="Your selected photo preview">
+    </div>
+
+    <input id="picker" type="file" accept="image/*">
+    <input id="cameraPicker" type="file" accept="image/*" capture="user">
+    <div class="actions">
+      <button class="primary" id="takePhoto">Take a Photo</button>
+      <button class="secondary" id="choose">Upload Your Photo</button>
+      <button class="secondary" id="detect" disabled>Detect My Face</button>
+      <button class="secondary" id="remove" disabled>Remove Photo</button>
+    </div>
+    <p class="status" id="status" role="status" aria-live="polite"></p>
+    <p class="note">Prototype privacy note: photo preview is local in this browser. Face detection runs in this browser after loading the detection model from the internet. This demo does not upload your photo to our server or generate a haircut yet.</p>
+
+    <div class="next">
+      <h2>Next milestone</h2>
+      <p>Camera capture and photo upload now share the same photo preview and face-detection flow. Next, host this prototype on HTTPS and test both options on an Android phone, then connect one realistic short-fade preview.</p>
+    </div>
+  </section>
+</main>
+<script>
+(() => {
+  const picker = document.getElementById('picker');
+  const cameraPicker = document.getElementById('cameraPicker');
+  const takePhoto = document.getElementById('takePhoto');
+  const choose = document.getElementById('choose');
+  const remove = document.getElementById('remove');
+  const detect = document.getElementById('detect');
+  const photo = document.getElementById('photo');
+  const placeholder = document.getElementById('placeholder');
+  const status = document.getElementById('status');
+  let currentUrl = null;
+
+  function clearPhoto() {
+    if (currentUrl) URL.revokeObjectURL(currentUrl);
+    currentUrl = null;
+    photo.removeAttribute('src');
+    photo.style.display = 'none';
+    placeholder.style.display = 'block';
+    remove.disabled = true;
+    detect.disabled = true;
+    status.textContent = 'Photo removed.';
+    picker.value = '';
+    cameraPicker.value = '';
+  }
+
+  takePhoto.addEventListener('click', () => cameraPicker.click());
+  choose.addEventListener('click', () => picker.click());
+  remove.addEventListener('click', clearPhoto);
+
+  detect.addEventListener('click', async () => {
+    if (!photo.src) return;
+    detect.disabled = true;
+    takePhoto.disabled = true;
+    choose.disabled = true;
+    status.textContent = 'Loading face detection… This test needs an internet connection and a secure HTTPS webpage.';
+    let detector = null;
+    try {
+      if (photo.decode) await photo.decode();
+      const vision = await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.22/vision_bundle.mjs');
+      const files = await vision.FilesetResolver.forVisionTasks('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.22/wasm');
+      detector = await vision.FaceDetector.createFromOptions(files, {
+        baseOptions: { modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite' },
+        runningMode: 'IMAGE'
+      });
+      const result = detector.detect(photo);
+      if (result.detections && result.detections.length > 0) {
+        status.textContent = 'Face detected! (' + result.detections.length + ' face' + (result.detections.length === 1 ? '' : 's') + '). Detection check passed.';
+      } else {
+        status.textContent = 'No face detected. Try a clear, front-facing photo with good lighting.';
+      }
+    } catch (error) {
+      console.error(error);
+      status.textContent = (location.protocol === 'file:' ? 'The photo loaded, but this browser blocks face detection from a local HTML file. The prototype needs a secure HTTPS webpage for this test. Your photo itself loaded successfully.' : 'The photo loaded, but the face-detection model could not run. Check your internet connection and try again.');
+    } finally {
+      if (detector) detector.close();
+      detect.disabled = false;
+      takePhoto.disabled = false;
+      choose.disabled = false;
+    }
+  });
+
+  function handleSelectedPhoto(event) {
+    const input = event.currentTarget;
+    const file = input.files && input.files[0];
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      status.textContent = 'Please choose an image file.';
+      input.value = '';
+      return;
+    }
+    if (file.size > 15 * 1024 * 1024) {
+      status.textContent = 'Please choose an image smaller than 15 MB.';
+      input.value = '';
+      return;
+    }
+    if (currentUrl) URL.revokeObjectURL(currentUrl);
+    currentUrl = URL.createObjectURL(file);
+    photo.onload = () => {
+      photo.style.display = 'block';
+      placeholder.style.display = 'none';
+      remove.disabled = false;
+      detect.disabled = false;
+      status.textContent = 'Photo loaded. Ready for face detection.';
+    };
+    photo.onerror = () => {
+      clearPhoto();
+      status.textContent = 'Could not open that image. Try another photo.';
+    };
+    photo.src = currentUrl;
+    // Clear the other picker so selecting the same image through either option works next time.
+    if (input === picker) cameraPicker.value = '';
+    else picker.value = '';
+  }
+
+  picker.addEventListener('change', handleSelectedPhoto);
+  cameraPicker.addEventListener('change', handleSelectedPhoto);
+
+  window.addEventListener('pagehide', () => {
+    if (currentUrl) URL.revokeObjectURL(currentUrl);
+  });
+})();
+</script>
+</body>
+</html>
